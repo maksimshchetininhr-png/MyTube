@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asLongVideo, durationSeconds } from './youtube.js';
+import { asLongVideo, durationSeconds, latestSubscriptionVideos } from './youtube.js';
 
 const item = {
   id: 'YE7VzlLtp-4',
@@ -30,4 +30,37 @@ test('parses full-length videos and rejects videos the player cannot embed', () 
     ...withDuration('PT9M'),
     snippet: { ...item.snippet, liveBroadcastContent: 'upcoming' },
   }), null);
+});
+
+test('Home merges subscription pages newest first and excludes Shorts', async (t) => {
+  const first = 'OldUpload01';
+  const newest = 'NewUpload01';
+  const short = 'ShortClip01';
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    const second = url.searchParams.get('pageToken') === 'other';
+    const channel = second ? 'recent' : 'older';
+    const route = url.pathname.split('/').pop();
+    if (route === 'subscriptions') return Response.json({
+      items: [{ snippet: { resourceId: { channelId: channel } } }],
+      nextPageToken: second ? undefined : 'other',
+    });
+    if (route === 'channels') return Response.json({
+      items: [{ contentDetails: { relatedPlaylists: { uploads: url.searchParams.get('id') } } }],
+    });
+    if (route === 'playlistItems') return Response.json({
+      items: (url.searchParams.get('playlistId') === 'older' ? [first] : [newest, short])
+        .map((videoId) => ({ contentDetails: { videoId } })),
+    });
+    assert.equal(route, 'videos');
+    return Response.json({
+      items: url.searchParams.get('id').split(',').map((id) => ({
+        ...withDuration(id === short ? 'PT1M' : 'PT8M'),
+        id,
+        snippet: { ...item.snippet, publishedAt: id === first ? '2026-10-01' : '2026-11-01' },
+      })),
+    });
+  });
+  const { videos } = await latestSubscriptionVideos('test-token');
+  assert.deepEqual(videos.map((video) => video.id), [newest, first]);
 });

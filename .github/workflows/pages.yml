@@ -32,6 +32,7 @@ jobs:
       - run: npm run build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '1018362527414-0opfb4khhnlgfam5vncu1ahoufgtlqnt.apps.googleusercontent.com' }}
+          VITE_GOOGLE_AUTH_URL: ${{ vars.VITE_GOOGLE_AUTH_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

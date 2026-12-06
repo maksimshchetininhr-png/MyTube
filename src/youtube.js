@@ -3,6 +3,12 @@ const clientId = import.meta.env?.VITE_GOOGLE_CLIENT_ID?.trim();
 
 export const googleConfigured = Boolean(clientId);
 
+export class GoogleSessionExpired extends Error {
+  constructor() {
+    super('Your Google session expired. Reconnect to continue.');
+  }
+}
+
 export const validVideoId = (id) => typeof id === 'string' && /^[\w-]{11}$/.test(id);
 
 export function durationSeconds(duration = '') {
@@ -43,7 +49,7 @@ async function request(path, params, token, signal) {
     headers: { Authorization: `Bearer ${token}` },
     signal,
   });
-  if (response.status === 401) throw new Error('Your Google session expired. Disconnect and reconnect to continue.');
+  if (response.status === 401) throw new GoogleSessionExpired();
   if (response.status === 403) throw new Error('YouTube access is unavailable. Check your account permissions and the project’s API quota.');
   if (!response.ok) throw new Error('YouTube could not load this request. Try again in a moment.');
   return response.json();
@@ -73,7 +79,9 @@ export async function searchYouTube(query, token, signal, pageToken) {
   return { videos, nextPage: page.nextPageToken };
 }
 
-export async function subscriptionVideos(token, signal, pageToken) {
+const newestFirst = (left, right) => (right.publishedAt ?? '').localeCompare(left.publishedAt ?? '');
+
+export async function subscriptionVideos(token, signal, pageToken, uploadsPerChannel = 8) {
   const page = await request('subscriptions', {
     part: 'snippet', mine: 'true', maxResults: '12', ...(pageToken && { pageToken }),
   }, token, signal);
@@ -82,16 +90,32 @@ export async function subscriptionVideos(token, signal, pageToken) {
   const channels = await request('channels', { part: 'contentDetails', id: ids.join(',') }, token, signal);
   const playlists = (channels.items ?? []).map((item) => item.contentDetails?.relatedPlaylists?.uploads).filter(Boolean);
   const uploads = await Promise.allSettled(playlists.map((playlistId) => request('playlistItems', {
-    part: 'contentDetails', playlistId, maxResults: '8',
+    part: 'contentDetails', playlistId, maxResults: String(uploadsPerChannel),
   }, token, signal)));
   if (signal?.aborted) throw signal.reason;
+  const expired = uploads.find((result) => result.status === 'rejected' &&
+    result.reason instanceof GoogleSessionExpired);
+  if (expired) throw expired.reason;
   const available = uploads.filter((result) => result.status === 'fulfilled');
   if (uploads.length && !available.length) throw uploads[0].reason;
   const videoIds = available.flatMap(({ value }) => (value.items ?? [])
     .map((item) => item.contentDetails?.videoId));
   const videos = await videoDetails(videoIds, token, signal);
-  videos.sort((left, right) => (right.publishedAt ?? '').localeCompare(left.publishedAt ?? ''));
+  videos.sort(newestFirst);
   return { videos, nextPage: page.nextPageToken };
+}
+
+export async function latestSubscriptionVideos(token, signal) {
+  const limit = 24;
+  let latest = [];
+  let nextPage;
+  do {
+    const page = await subscriptionVideos(token, signal, nextPage, limit);
+    latest = [...new Map([...latest, ...page.videos].map((video) => [video.id, video])).values()]
+      .sort(newestFirst).slice(0, limit);
+    nextPage = page.nextPage;
+  } while (nextPage);
+  return { videos: latest, nextPage: null };
 }
 
 export function loadGoogle(onReady, onError) {
@@ -110,7 +134,9 @@ export function authorizeGoogle(onSuccess, onError) {
     client_id: clientId,
     scope: 'https://www.googleapis.com/auth/youtube.readonly',
     callback: (response) => {
-      if (response.access_token) onSuccess(response.access_token);
+      if (response.access_token) {
+        onSuccess({ accessToken: response.access_token, expiresIn: Number(response.expires_in) });
+      }
       else onError('Google did not grant permission to read YouTube.');
     },
     error_callback: () => onError('The Google sign-in window could not complete. Try again.'),

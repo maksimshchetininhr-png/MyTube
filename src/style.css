@@ -178,6 +178,7 @@ svg { flex-shrink: 0; }
 .page-title { margin-bottom: 18px; }
 .page-subtitle { color: var(--muted); margin: -7px 0 22px; overflow-wrap: anywhere; }
 .library-heading .page-title { margin: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .text-link { display: inline-flex; gap: 3px; align-items: center; color: #4b5e2c; font-size: 13px; font-weight: 670; }
 .text-link:hover, .text-button:hover { text-decoration: underline; }
 

@@ -28,7 +28,9 @@ The Pages workflow includes MyTube’s public Google OAuth client ID. To use a d
 4. Set `VITE_GOOGLE_CLIENT_ID` in the cloud environment or copy `.env.example` to `.env.local` and set it there. Restart the dev server or rebuild the production bundle after setting it.
 5. In MyTube, select **Sign in**, then **Continue with Google**.
 
-The client ID is public. Google prompts for the read-only YouTube scope. MyTube keeps the access token in memory for the session and uses it to search YouTube and read subscriptions. The app displays embeddable, non-live videos longer than three minutes from those API results. It has no Shorts route, feed, or tab. External videos use YouTube's official player and depend on YouTube allowing playback on the app's origin.
+The client ID is public. Google prompts for the read-only YouTube scope. Home shows up to 24 recent eligible uploads from your subscriptions, ordered by publication date. MyTube displays embeddable, non-live videos longer than three minutes. It has no Shorts route, feed, or tab. External videos use YouTube's official player and depend on YouTube allowing playback on the app's origin.
+
+The GitHub Pages app remembers a valid Google connection across reloads in the same browser tab. Deploy the [Google session worker](worker/README.md) to restore the connection on reopen and renew access automatically. The browser remembers an opaque MyTube session and the worker keeps Google's refresh token in its database.
 
 ## Media
 

@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowLeft, Bookmark, Check, ChevronRight, CirclePlay, Compass, History, House,
-  Layers, LoaderCircle, Menu, Play, Search, UserRound, X,
+  Layers, LoaderCircle, Menu, Play, RefreshCw, Search, UserRound, X,
 } from 'lucide-react';
 import { catalog, categories, featured } from './catalog.js';
+import { automaticRenewal, useGoogleSession } from './google-session.js';
 import {
-  authorizeGoogle, googleConfigured, loadGoogle, revokeGoogle, searchYouTube,
+  googleConfigured, latestSubscriptionVideos, searchYouTube,
   subscriptionVideos, validVideoId, videoDetails,
 } from './youtube.js';
 import './style.css';
@@ -160,14 +161,15 @@ function App() {
   const [sidebar, setSidebar] = useState(null);
   const [saved, setSaved] = useLibrary('saved');
   const [watched, setWatched] = useLibrary('history');
-  const [token, setToken] = useState('');
+  const google = useGoogleSession();
+  const { token, handleExpired } = google;
   const [accountOpen, setAccountOpen] = useState(false);
-  const [googleReady, setGoogleReady] = useState(false);
-  const [googleError, setGoogleError] = useState('');
   const [toast, setToast] = useState('');
   const [known, setKnown] = useState({});
   const [remote, setRemote] = useState({ items: [], nextPage: null, key: '', loading: false, error: '' });
   const [page, setPage] = useState({ key: '', value: null });
+  const [homeVersion, setHomeVersion] = useState(0);
+  const homeCache = useRef(null);
   const searchInput = useRef(null);
   const modal = useRef(null);
   const accountButton = useRef(null);
@@ -201,11 +203,6 @@ function App() {
     };
   }, []);
 
-  useEffect(() => loadGoogle(
-    () => { setGoogleReady(true); setGoogleError(''); },
-    () => setGoogleError('Google sign-in is unavailable on this network.'),
-  ), []);
-
   useEffect(() => {
     if (accountOpen && !modal.current?.open) modal.current?.showModal();
     else if (!accountOpen && modal.current?.open) modal.current?.close();
@@ -217,32 +214,49 @@ function App() {
     return () => clearTimeout(timeout);
   }, [toast]);
 
-  const feedKey = path === 'search' && argument ? `search:${argument}` : path === 'subscriptions' ? path : '';
+  useEffect(() => {
+    if (google.connected) return;
+    homeCache.current = null;
+    setKnown({});
+    setRemote({ items: [], nextPage: null, key: '', loading: false, error: '' });
+    setPage({ key: '', value: null });
+  }, [google.connected]);
+
+  const feedKey = path === 'search' && argument ? `search:${argument}`
+    : path === 'subscriptions' || path === 'home' ? path : '';
   const nextToken = page.key === feedKey ? page.value : null;
   useEffect(() => {
     if (!token || !feedKey) return;
+    const cached = homeCache.current;
+    if (feedKey === 'home' && cached?.token === token && Date.now() - cached.at < 5 * 60_000) {
+      setRemote({ items: cached.videos, nextPage: null, key: feedKey, loading: false, error: '' });
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     setRemote((previous) => ({
-      items: nextToken && previous.key === feedKey ? previous.items : [],
+      items: (nextToken || feedKey === 'home') && previous.key === feedKey ? previous.items : [],
       nextPage: null, key: feedKey, loading: true, error: '',
     }));
-    const result = feedKey === 'subscriptions'
-      ? subscriptionVideos(token, signal, nextToken)
-      : searchYouTube(feedKey.slice('search:'.length), token, signal, nextToken);
+    let result;
+    if (feedKey === 'home') result = latestSubscriptionVideos(token, signal);
+    else if (feedKey === 'subscriptions') result = subscriptionVideos(token, signal, nextToken);
+    else result = searchYouTube(feedKey.slice('search:'.length), token, signal, nextToken);
     result.then(({ videos, nextPage }) => {
       if (signal.aborted) return;
+      if (feedKey === 'home') homeCache.current = { token, videos, at: Date.now() };
       setKnown((previous) => ({ ...previous, ...Object.fromEntries(videos.map((video) => [video.id, video])) }));
       setRemote((previous) => ({
-        items: [...new Map([...previous.items, ...videos].map((video) => [video.id, video])).values()],
+        items: nextToken ? [...new Map([...previous.items, ...videos].map((video) => [video.id, video])).values()]
+          : videos,
         key: feedKey, nextPage, loading: false, error: '',
       }));
     }).catch((error) => {
-      if (signal.aborted) return;
+      if (signal.aborted || handleExpired(error)) return;
       setRemote((previous) => ({ ...previous, loading: false, error: error.message, nextPage: nextToken }));
     });
     return () => controller.abort();
-  }, [feedKey, token, nextToken]);
+  }, [feedKey, token, nextToken, homeVersion, handleExpired]);
 
   const idsForRoute = path === 'watch-later' ? saved : path === 'history' ? watched : path === 'watch' ? [argument] : [];
   const missingIds = idsForRoute.filter((id) => validVideoId(id) && !Object.hasOwn(known, id) &&
@@ -257,10 +271,10 @@ function App() {
       setKnown((previous) => ({ ...previous, ...Object.fromEntries(videos.map((video) => [video.id, video])) }));
       setLookup({ key: missingIds, status: 'done' });
     }).catch((error) => {
-      if (!controller.signal.aborted) setLookup({ key: missingIds, status: error.message });
+      if (!controller.signal.aborted && !handleExpired(error)) setLookup({ key: missingIds, status: error.message });
     });
     return () => controller.abort();
-  }, [missingIds, token]);
+  }, [missingIds, token, handleExpired]);
 
   function handleSave(id) {
     setSaved((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [id, ...previous]);
@@ -281,22 +295,16 @@ function App() {
   }
 
   function disconnect() {
-    revokeGoogle(token);
-    setToken('');
-    setKnown({});
-    setRemote({ items: [], nextPage: null, key: '', loading: false, error: '' });
-    setPage({ key: '', value: null });
+    google.disconnect();
     setAccountOpen(false);
     setToast('Google account disconnected');
   }
 
   function connect() {
-    setGoogleError('');
-    authorizeGoogle((accessToken) => {
-      setToken(accessToken);
+    google.connect(() => {
       setAccountOpen(false);
       setToast('Google account connected');
-    }, setGoogleError);
+    });
   }
 
   function getVideo(id) {
@@ -306,6 +314,7 @@ function App() {
   const selected = path === 'watch' ? getVideo(argument) : null;
   const library = idsForRoute.map(getVideo).filter(Boolean);
   const showFeed = remote.key === feedKey && Boolean(token);
+  const subscriptionHome = path === 'home' && (google.connected || google.pending);
   const localResults = catalog.filter((video) => `${video.title} ${video.channel} ${video.category}`.toLowerCase().includes(argument.toLowerCase()));
   const searchResults = showFeed
     ? [...new Map([...localResults, ...remote.items].map((video) => [video.id, video])).values()]
@@ -330,8 +339,8 @@ function App() {
           : <kbd aria-hidden="true">/</kbd>}
         <button className="search-submit" type="submit" aria-label="Search"><ChevronRight size={19} /></button>
       </form>
-      <button ref={accountButton} className="button account-button" aria-label={token ? 'Account' : 'Sign in'} onClick={() => setAccountOpen(true)}>
-        <UserRound size={17} /> <span>{token ? 'Account' : 'Sign in'}</span>
+      <button ref={accountButton} className="button account-button" aria-label={google.connected ? 'Account' : 'Sign in'} onClick={() => setAccountOpen(true)}>
+        <UserRound size={17} /> <span>{google.connected ? 'Account' : 'Sign in'}</span>
       </button>
     </header>
 
@@ -350,7 +359,24 @@ function App() {
         </nav>
       </aside>
       <main className="content" id="content">
-        {(path === 'home' || path === 'explore') && <>
+        {path === 'home' && automaticRenewal && !subscriptionHome && google.error &&
+          <p className="inline-note" role="alert">{google.error}</p>}
+        {subscriptionHome && <section aria-labelledby="latest-heading">
+          <div className="section-heading library-heading">
+            <h1 className="page-title" id="latest-heading">Latest from your subscriptions</h1>
+            <button className="icon-button" aria-label="Refresh subscriptions" title="Refresh subscriptions"
+              disabled={!token || (showFeed && remote.loading)} onClick={() => {
+                homeCache.current = null;
+                setHomeVersion((previous) => previous + 1);
+              }}><RefreshCw size={18} /></button>
+          </div>
+          {google.pending && <p className="inline-note" role="status"><LoaderCircle className="spin" size={18} /> Connecting to YouTube…</p>}
+          {google.error && <p className="inline-note" role="alert">{google.error}</p>}
+          {showFeed && remote.items.length > 0 && <VideoGrid videos={remote.items} saved={saved} onSave={handleSave} />}
+          {showFeed && !remote.loading && !remote.error && !remote.items.length && <Empty icon={Layers}
+            title="No recent full-length uploads" description="New videos from channels you follow will appear here." />}
+        </section>}
+        {((path === 'home' && !subscriptionHome) || path === 'explore') && <>
           {path === 'home' && <Featured saved={saved.includes(featured.id)} onSave={handleSave} />}
           <section className="discovery" aria-labelledby="explore-heading">
             <div className="section-heading">
@@ -375,7 +401,8 @@ function App() {
         </>}
         {path === 'subscriptions' && <>
           <h1 className="page-title">Subscriptions</h1>
-          {!token ? <Empty icon={Layers} title="See your subscriptions" description="Connect your Google account to browse recent full-length uploads from channels you follow.">
+          {google.pending ? <p className="inline-note" role="status"><LoaderCircle className="spin" size={18} /> Connecting to YouTube…</p>
+            : !token ? <Empty icon={Layers} title="See your subscriptions" description="Connect your Google account to browse recent full-length uploads from channels you follow.">
             <button className="button primary" onClick={() => setAccountOpen(true)}>Sign in with Google</button>
           </Empty> : <>
             {showFeed && remote.items.length > 0 && <VideoGrid videos={remote.items} saved={saved} onSave={handleSave} />}
@@ -421,12 +448,14 @@ function App() {
     }}>
       <button className="icon-button dialog-close" aria-label="Close dialog" onClick={() => setAccountOpen(false)}><X size={22} /></button>
       <span className="empty-icon"><UserRound size={26} /></span>
-      <h2 id="account-title">{token ? 'Google account connected' : 'Connect your Google account'}</h2>
-      <p>{token ? 'MyTube has read-only access to YouTube for this session.' : 'Browse your subscriptions and search for full-length videos. Google will ask you to grant MyTube read-only access to YouTube.'}</p>
-      {!token && !googleConfigured && <p className="notice">Google sign-in needs an OAuth client ID for this app. Guest browsing is available.</p>}
-      {googleError && <p className="notice" role="alert">{googleError}</p>}
-      {token ? <button className="button secondary" onClick={disconnect}>Disconnect Google</button>
-        : <button className="button primary" disabled={!googleReady} onClick={connect}>Continue with Google</button>}
+      <h2 id="account-title">{google.connected ? 'Google account connected' : 'Connect your Google account'}</h2>
+      <p>{google.connected ? 'MyTube has read-only access to YouTube.' : 'Browse your subscriptions and search for full-length videos. Google will ask you to grant MyTube read-only access to YouTube.'}</p>
+      {!google.connected && !automaticRenewal && !googleConfigured && <p className="notice">Google sign-in needs an OAuth client ID for this app. Guest browsing is available.</p>}
+      {google.error && <p className="notice" role="alert">{google.error}</p>}
+      {google.connected ? <div className="account-actions">
+        {google.error && automaticRenewal && <button className="button primary" onClick={connect}>Retry connection</button>}
+        <button className="button secondary" onClick={disconnect}>Disconnect Google</button>
+      </div> : <button className="button primary" disabled={!google.ready || google.pending} onClick={connect}>Continue with Google</button>}
     </dialog>
     {toast && <div className="toast" role="status"><Check size={17} /> {toast}</div>}
   </>;
