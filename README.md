@@ -18,7 +18,7 @@ Open the development server and choose **Watch now** to check local playback. Ru
 
 In the repository, open **Settings → Pages** and choose **GitHub Actions** as the source. Push to `main` or run **Deploy MyTube to GitHub Pages** from **Actions**. Open the published URL shown in the workflow summary. On iPhone, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to home screen**.
 
-For Google sign-in on Pages, set `VITE_GOOGLE_CLIENT_ID` under **Settings → Secrets and variables → Actions → Variables**, then rerun the deployment. For a URL such as `https://maksimshchetininhr-png.github.io/MyTube/`, register `https://maksimshchetininhr-png.github.io` as the authorized JavaScript origin in Google Cloud.
+The Pages workflow includes MyTube’s public Google OAuth client ID. To use a different client, set `VITE_GOOGLE_CLIENT_ID` under **Settings → Secrets and variables → Actions → Variables**, then rerun the deployment. For a URL such as `https://maksimshchetininhr-png.github.io/MyTube/`, register `https://maksimshchetininhr-png.github.io` as the authorized JavaScript origin in Google Cloud.
 
 ## Google and YouTube
 
