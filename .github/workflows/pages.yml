@@ -37,3 +37,10 @@ jobs:
           path: dist
       - uses: actions/deploy-pages@v4
         id: deployment
+      - name: Verify published MyTube build
+        env:
+          MYTUBE_PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 10 \
+            --output "$RUNNER_TEMP/mytube-index.html" "$MYTUBE_PAGE_URL"
+          cmp dist/index.html "$RUNNER_TEMP/mytube-index.html"
