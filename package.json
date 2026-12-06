@@ -1,0 +1,24 @@
+{
+  "name": "mytube",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite --host 0.0.0.0 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --strictPort"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maksimshchetininhr-png/MyTube.git"
+  },
+  "type": "module",
+  "dependencies": {
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  },
+  "private": true
+}
