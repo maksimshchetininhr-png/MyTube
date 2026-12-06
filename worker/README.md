@@ -25,3 +25,5 @@ After deploying the settings, open the Worker's `/health` URL and confirm it ret
 4. When ready for ongoing renewal, move the Google OAuth app from **Testing** to **In production**. Testing refresh tokens for YouTube access expire after seven days. Disconnect and connect again to get a new refresh token. The Worker enforces `GOOGLE_ALLOWED_EMAIL` in both modes.
 
 The browser stores the MyTube session on the device. Disconnect Google to remove that session and revoke Google's access grant. MyTube sessions expire after 90 days of inactivity.
+
+On iPhone, start sign-in from the MyTube home-screen icon. If Google opens in Safari and asks you to return to MyTube, use the same icon to finish the connection.

@@ -449,13 +449,15 @@ function App() {
       <button className="icon-button dialog-close" aria-label="Close dialog" onClick={() => setAccountOpen(false)}><X size={22} /></button>
       <span className="empty-icon"><UserRound size={26} /></span>
       <h2 id="account-title">{google.connected ? 'Google account connected' : 'Connect your Google account'}</h2>
-      <p>{google.connected ? 'MyTube has read-only access to YouTube.' : 'Browse your subscriptions and search for full-length videos. Google will ask you to grant MyTube read-only access to YouTube.'}</p>
+      <p>{google.connected ? (automaticRenewal ? 'Google sign-in is saved on this device.' : 'Google sign-in is active for this browser session.')
+        : 'Browse your subscriptions and search for full-length videos. Google will ask you to grant MyTube read-only access to YouTube.'}</p>
       {!google.connected && !automaticRenewal && !googleConfigured && <p className="notice">Google sign-in needs an OAuth client ID for this app. Guest browsing is available.</p>}
       {google.error && <p className="notice" role="alert">{google.error}</p>}
       {google.connected ? <div className="account-actions">
         {google.error && automaticRenewal && <button className="button primary" onClick={connect}>Retry connection</button>}
         <button className="button secondary" onClick={disconnect}>Disconnect Google</button>
-      </div> : <button className="button primary" disabled={!google.ready || google.pending} onClick={connect}>Continue with Google</button>}
+      </div> : google.signingIn ? <button className="button secondary" onClick={google.cancelLogin}>Cancel sign-in</button>
+        : <button className="button primary" disabled={!google.ready || google.pending} onClick={connect}>Continue with Google</button>}
     </dialog>
     {toast && <div className="toast" role="status"><Check size={17} /> {toast}</div>}
   </>;

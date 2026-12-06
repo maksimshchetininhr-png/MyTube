@@ -26,7 +26,9 @@ function fixture(t, email = allowed) {
         const statement = sqlite.prepare(sql);
         const bind = (...args) => ({
           first: async () => statement.get(...args) ?? null,
-          run: async () => statement.run(...args),
+          run: async () => statement.columns().length
+            ? { results: statement.all(...args), meta: { changes: 0 } }
+            : { results: [], meta: { changes: Number(statement.run(...args).changes) } },
         });
         return { ...bind(), bind };
       },
@@ -109,4 +111,24 @@ test('rejects a Google account outside the owner allowlist', async (t) => {
   const response = await callback();
   assert.equal(new URL(response.headers.get('Location')).hash, '#google-error/account');
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM login_grants').get().count, 0);
+});
+
+test('the installed app can finish sign-in with its original verifier after a browser handoff', async (t) => {
+  const { callback, post } = fixture(t);
+  const waiting = await post('/auth/complete', { verifier });
+  assert.equal(waiting.status, 202);
+  assert.deepEqual(await waiting.json(), { pending: true });
+
+  const response = await callback();
+  assert.match(new URL(response.headers.get('Location')).hash, /^#google-complete\//);
+  const otherVerifier = Buffer.alloc(32, 9).toString('base64url');
+  assert.equal((await post('/auth/complete', { verifier: otherVerifier })).status, 202);
+
+  const finished = await post('/auth/complete', { verifier });
+  assert.equal(finished.status, 200);
+  const { session } = await finished.json();
+  assert.equal((await post('/auth/token', {}, session)).status, 200);
+  assert.deepEqual(await (await post('/auth/complete', { verifier })).json(), { session });
+  assert.equal((await post('/auth/logout', {}, session)).status, 200);
+  assert.equal((await post('/auth/complete', { verifier })).status, 202);
 });

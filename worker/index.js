@@ -2,7 +2,7 @@ const googleTokenUrl = 'https://oauth2.googleapis.com/token';
 const googleUserInfoUrl = 'https://openidconnect.googleapis.com/v1/userinfo';
 const youtubeScope = 'https://www.googleapis.com/auth/youtube.readonly';
 const flowDuration = 10 * 60_000;
-const grantDuration = 2 * 60_000;
+const grantDuration = 10 * 60_000;
 const sessionDuration = 90 * 24 * 60 * 60_000;
 const keyPattern = /^[\w-]{43}$/;
 const apiPaths = new Set(['/auth/complete', '/auth/token', '/auth/logout']);
@@ -131,18 +131,28 @@ async function callback(url, env, app) {
 
 async function complete(request, env, origin) {
   const data = await request.json().catch(() => null);
-  if (!keyPattern.test(data?.code ?? '') || !keyPattern.test(data?.verifier ?? '')) {
+  const resume = data?.code === undefined;
+  if (!keyPattern.test(data?.verifier ?? '') || (!resume && !keyPattern.test(data.code))) {
     return apiResponse(origin, { error: 'invalid_grant' }, 400);
   }
-  const grant = await env.DB.prepare(
-    'DELETE FROM login_grants WHERE code_hash = ? AND challenge = ? AND expires_at > ? RETURNING access_token, refresh_token, access_expires_at',
-  ).bind(await hashKey(data.code), await hashKey(data.verifier), Date.now()).first();
-  if (!grant) return apiResponse(origin, { error: 'invalid_grant' }, 401);
-  const session = newKey();
-  await env.DB.prepare('INSERT INTO sessions VALUES (?, ?, ?, ?, ?)').bind(
-    await hashKey(session), grant.access_token, grant.refresh_token, grant.access_expires_at, Date.now() + sessionDuration,
-  ).run();
-  return apiResponse(origin, { session });
+  const now = Date.now();
+  const challenge = await hashKey(data.verifier);
+  const session = await hashKey(`mytube-session:${data.verifier}`);
+  const sessionHash = await hashKey(session);
+  const codeHash = resume ? null : await hashKey(data.code);
+  const grantMatch = 'challenge = ? AND expires_at > ? AND (? IS NULL OR code_hash = ?)';
+  const grantArgs = [challenge, now, codeHash, codeHash];
+  const [created, , existing] = await env.DB.batch([
+    env.DB.prepare(`INSERT OR IGNORE INTO sessions
+      SELECT ?, access_token, refresh_token, access_expires_at, ? FROM login_grants WHERE ${grantMatch}`)
+      .bind(sessionHash, now + sessionDuration, ...grantArgs),
+    env.DB.prepare(`DELETE FROM login_grants WHERE ${grantMatch}`).bind(...grantArgs),
+    env.DB.prepare('SELECT token_hash FROM sessions WHERE token_hash = ? AND expires_at > ?').bind(sessionHash, now),
+  ]);
+  if (created.meta.changes || (resume && existing.results.length)) return apiResponse(origin, { session });
+  return resume
+    ? apiResponse(origin, { pending: true }, 202)
+    : apiResponse(origin, { error: 'invalid_grant' }, 401);
 }
 
 function activeAccess(origin, session) {
