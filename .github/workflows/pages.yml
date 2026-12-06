@@ -17,6 +17,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      VITE_GOOGLE_AUTH_URL: ${{ vars.VITE_GOOGLE_AUTH_URL || 'https://mytubeauth.chshemak.workers.dev' }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -31,24 +33,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Check Google session worker
-        id: google
         env:
-          MYTUBE_WORKER_URL: ${{ vars.VITE_GOOGLE_AUTH_URL || 'https://mytubeauth.chshemak.workers.dev' }}
           MYTUBE_PAGE_ORIGIN: ${{ steps.pages.outputs.origin }}
         run: |
-          worker_url="${MYTUBE_WORKER_URL%/}"
+          worker_url="${VITE_GOOGLE_AUTH_URL%/}"
           health=$(curl --fail --silent --show-error --max-time 10 --retry 2 "$worker_url/health") || health=''
-          if [ "$health" = 'MyTube Google connection ready' ] && \
-            curl --fail --silent --show-error --max-time 10 --output /dev/null \
+          if [ "$health" != 'MyTube Google connection ready' ] || \
+            ! curl --fail --silent --show-error --max-time 10 --output /dev/null \
               --request OPTIONS --header "Origin: $MYTUBE_PAGE_ORIGIN" "$worker_url/auth/token"; then
-            printf 'url=%s\n' "$worker_url" >> "$GITHUB_OUTPUT"
-          else
-            echo '::warning title=Browser sign-in active::The Google session worker health or origin check failed.'
+            echo '::warning title=Google session worker unavailable::The Worker health or origin check failed.'
           fi
       - run: npm run build
-        env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '1018362527414-0opfb4khhnlgfam5vncu1ahoufgtlqnt.apps.googleusercontent.com' }}
-          VITE_GOOGLE_AUTH_URL: ${{ steps.google.outputs.url }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

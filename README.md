@@ -18,9 +18,9 @@ Open the development server and choose **Watch now** to check local playback. Ru
 
 In the repository, open **Settings → Pages** and choose **GitHub Actions** as the source. Push to `main` or run **Deploy MyTube to GitHub Pages** from **Actions**. Open the published URL shown in the workflow summary. On iPhone, use Safari’s **Share → Add to Home Screen**. On Android, use Chrome’s **Add to home screen**.
 
-The Pages workflow includes MyTube’s public Google OAuth client ID. To use a different client, set `VITE_GOOGLE_CLIENT_ID` under **Settings → Secrets and variables → Actions → Variables**, then rerun the deployment. For a URL such as `https://maksimshchetininhr-png.github.io/MyTube/`, register `https://maksimshchetininhr-png.github.io` as the authorized JavaScript origin in Google Cloud.
+The Pages workflow uses the [Google session worker](worker/README.md) to sign in and renew access. Set `VITE_GOOGLE_AUTH_URL` under **Settings → Secrets and variables → Actions → Variables** to deploy against a different worker.
 
-## Google and YouTube
+## Browser-only sign-in for local development
 
 1. Enable **YouTube Data API v3** in a Google Cloud project.
 2. Configure the OAuth consent screen and create a **Web application** OAuth client. If the consent screen is in testing mode, add your Google account under **Test users**.
@@ -30,7 +30,7 @@ The Pages workflow includes MyTube’s public Google OAuth client ID. To use a d
 
 The client ID is public. Google prompts for the read-only YouTube scope. Home shows up to 24 recent eligible uploads from your subscriptions, ordered by publication date. MyTube displays embeddable, non-live videos longer than three minutes. It has no Shorts route, feed, or tab. External videos use YouTube's official player and depend on YouTube allowing playback on the app's origin.
 
-The GitHub Pages app remembers a valid Google connection across reloads in the same browser tab. Deploy the [Google session worker](worker/README.md) to restore the connection on reopen and renew access automatically. The browser remembers an opaque MyTube session and the worker keeps Google's refresh token in its database.
+On GitHub Pages, the browser remembers an opaque MyTube session so it can restore the connection on reopen. The Worker keeps Google's refresh token in its database and renews access automatically.
 
 ## Media
 
