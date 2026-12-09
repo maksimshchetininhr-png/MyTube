@@ -7,7 +7,7 @@ import {
 import { catalog, categories, featured } from './catalog.js';
 import { automaticRenewal, useGoogleSession } from './google-session.js';
 import {
-  googleConfigured, latestSubscriptionVideos, searchYouTube,
+  googleConfigured, latestSubscriptionVideos, parseYouTubeLink, searchYouTube,
   subscriptionVideos, validVideoId, videoDetails,
 } from './youtube.js';
 import './style.css';
@@ -26,12 +26,21 @@ function getRoute() {
     try { return { path, argument: decodeURIComponent(argument) }; }
     catch { return { path, argument: '' }; }
   }
-  if (path === 'watch' || nav.some((item) => item.path === path)) return { path, argument };
+  if (path === 'watch' || path === 'link' || nav.some((item) => item.path === path)) return { path, argument };
   return { path: 'home', argument: '' };
 }
 
 function go(path, argument) {
   location.hash = argument ? `${path}/${encodeURIComponent(argument)}` : path;
+}
+
+function openSharedVideo() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has('url')) return;
+  const link = parseYouTubeLink(url.searchParams.get('url'));
+  url.searchParams.delete('url');
+  url.hash = link?.id ? `watch/${link.id}` : `link/${link?.error ?? 'invalid'}`;
+  history.replaceState(history.state, '', url);
 }
 
 function readIds(key) {
@@ -287,11 +296,18 @@ function App() {
 
   function submitSearch(event) {
     event.preventDefault();
-    if (search.trim()) {
+    const text = search.trim();
+    if (!text) return;
+    const link = parseYouTubeLink(text);
+    if (link) {
+      if (link.id) go('watch', link.id);
+      else go('link', link.error);
+      setSearch('');
+    } else {
       setPage({ key: '', value: null });
-      go('search', search.trim());
-      searchInput.current?.blur();
+      go('search', text);
     }
+    searchInput.current?.blur();
   }
 
   function disconnect() {
@@ -334,7 +350,7 @@ function App() {
       </div>
       <form className="search" role="search" onSubmit={submitSearch}>
         <Search size={20} aria-hidden="true" />
-        <input ref={searchInput} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search videos" aria-label="Search videos" />
+        <input ref={searchInput} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search or paste a YouTube link" aria-label="Search videos" />
         {search ? <button className="clear-search" type="button" aria-label="Clear search" onClick={() => { setSearch(''); searchInput.current?.focus(); }}><X size={16} /></button>
           : <kbd aria-hidden="true">/</kbd>}
         <button className="search-submit" type="submit" aria-label="Search"><ChevronRight size={19} /></button>
@@ -433,11 +449,21 @@ function App() {
           {missingIds && token && lookup.key === missingIds && !['idle', 'loading', 'done'].includes(lookup.status)
             && <p className="inline-note" role="alert">{lookup.status}</p>}
         </>}
+        {path === 'link' && <Empty
+          title={argument === 'shorts' ? 'MyTube opens full-length videos' : 'Video link unavailable'}
+          description="Paste a YouTube video link into the search bar." />}
         {path === 'watch' && (selected ? <Watch key={selected.id} video={selected} saved={saved}
           onSave={handleSave} onWatch={recordWatch} /> :
-          isLookingUp ? <p className="inline-note" role="status"><LoaderCircle className="spin" size={18} /> Loading video…</p> :
-          <Empty title="Video unavailable" description={token ? 'This video may be unavailable to play here.' : 'Explore the catalog or connect Google to open eligible YouTube videos.'}>
-            <a className="button primary" href="#explore">Explore videos</a>
+          missingIds && (isLookingUp || google.pending) ?
+            <p className="inline-note" role="status"><LoaderCircle className="spin" size={18} /> Loading video…</p> :
+          missingIds && !token && !google.connected ?
+            <Empty title="Sign in to open this video" description="MyTube checks that YouTube videos are full-length and playable here.">
+              <button className="button primary" onClick={() => setAccountOpen(true)}>Sign in with Google</button>
+            </Empty> :
+          <Empty title="Video unavailable" description={google.error ||
+            (lookup.key === missingIds && !['idle', 'loading', 'done'].includes(lookup.status) ? lookup.status :
+              'MyTube plays embeddable YouTube videos longer than three minutes.')}>
+              <a className="button primary" href="#explore">Explore videos</a>
           </Empty>)}
       </main>
     </div>
@@ -463,4 +489,5 @@ function App() {
   </>;
 }
 
+openSharedVideo();
 createRoot(document.getElementById('root')).render(<App />);

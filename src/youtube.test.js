@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asLongVideo, durationSeconds, latestSubscriptionVideos } from './youtube.js';
+import { asLongVideo, durationSeconds, latestSubscriptionVideos, parseYouTubeLink } from './youtube.js';
 
 const item = {
   id: 'YE7VzlLtp-4',
@@ -11,6 +11,20 @@ const item = {
 function withDuration(duration) {
   return { ...item, contentDetails: { duration } };
 }
+
+test('opens YouTube video links and rejects Shorts, channel links, and lookalike domains', () => {
+  const id = item.id;
+  for (const link of [
+    `https://www.youtube.com/watch?list=PL123&v=${id}&t=20`,
+    `m.youtube.com/watch?v=${id}`,
+    `https://youtu.be/${id}?si=share`,
+    `https://www.youtube.com/live/${id}`,
+  ]) assert.deepEqual(parseYouTubeLink(link), { id });
+  assert.deepEqual(parseYouTubeLink(`https://www.youtube.com/shorts/${id}`), { error: 'shorts' });
+  assert.deepEqual(parseYouTubeLink(`https://www.youtube.com/playlist?list=${id}`), { error: 'invalid' });
+  assert.equal(parseYouTubeLink(`https://youtube.com.example.org/watch?v=${id}`), null);
+  assert.equal(parseYouTubeLink('film titles'), null);
+});
 
 test('rejects videos at or below the three-minute Shorts limit', () => {
   for (const duration of ['PT30S', 'PT2M59S', 'PT3M', 'PT180S', '', 'unknown']) {

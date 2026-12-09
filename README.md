@@ -20,6 +20,12 @@ In the repository, open **Settings → Pages** and choose **GitHub Actions** as 
 
 The Pages workflow uses the [Google session worker](worker/README.md) to sign in and renew access. Set `VITE_GOOGLE_AUTH_URL` under **Settings → Secrets and variables → Actions → Variables** to deploy against a different worker.
 
+## Open YouTube links
+
+Paste a YouTube video link into MyTube’s search bar and submit it. Eligible videos open in MyTube’s player.
+
+On iPhone, a Share Sheet shortcut can open the same video in the browser. In **Shortcuts**, create **Open in MyTube**, enable **Show in Share Sheet**, and accept **URLs** and **Safari Web Pages**. Add **Get URLs from Input**, **Get Item from List** set to **First Item**, then **URL Encode**. Add an **Open URLs** action with `https://maksimshchetininhr-png.github.io/MyTube/?url=` followed by the URL Encode result as a variable. Use **Share → Open in MyTube** on a YouTube link, or copy and paste it into the home-screen app to use your saved session there.
+
 ## Browser-only sign-in for local development
 
 1. Enable **YouTube Data API v3** in a Google Cloud project.

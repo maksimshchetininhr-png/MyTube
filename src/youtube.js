@@ -11,6 +11,29 @@ export class GoogleSessionExpired extends Error {
 
 export const validVideoId = (id) => typeof id === 'string' && /^[\w-]{11}$/.test(id);
 
+const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
+
+export function parseYouTubeLink(input) {
+  const text = input.trim();
+  const address = /^(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\//i.test(text)
+    ? `https://${text}` : text;
+  let url;
+  try { url = new URL(address); }
+  catch { return null; }
+  if (!['https:', 'http:'].includes(url.protocol)) return null;
+  const shortHost = url.hostname === 'youtu.be';
+  if (!shortHost && !youtubeHosts.has(url.hostname)) return null;
+  if (url.username || url.password || url.port) return { error: 'invalid' };
+
+  const parts = url.pathname.replace(/\/$/, '').split('/').slice(1);
+  if (!shortHost && parts[0] === 'shorts') return { error: 'shorts' };
+  let id;
+  if (shortHost && parts.length === 1) id = parts[0];
+  else if (!shortHost && parts[0] === 'watch' && parts.length === 1) id = url.searchParams.get('v');
+  else if (!shortHost && parts.length === 2 && ['embed', 'live'].includes(parts[0])) id = parts[1];
+  return validVideoId(id) ? { id } : { error: 'invalid' };
+}
+
 export function durationSeconds(duration = '') {
   const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration);
   if (!match) return 0;

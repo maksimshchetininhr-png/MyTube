@@ -81,7 +81,7 @@ function base64Url(bytes) {
 async function startBackendLogin(onPending) {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64Url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
-  const pending = { backend, verifier, expiresAt: Date.now() + 10 * 60_000 };
+  const pending = { backend, verifier, expiresAt: Date.now() + 10 * 60_000, returnTo: location.hash };
   if (!writeStorage('localStorage', pendingKey, pending)) {
     throw new Error('Enable browser storage for MyTube, then try signing in again.');
   }
@@ -138,7 +138,7 @@ export function useGoogleSession() {
     setPendingLogin(null);
   }, []);
 
-  const saveSession = useCallback(async (next, signal) => {
+  const saveSession = useCallback(async (next, signal, returnTo) => {
     if (signal.aborted) return;
     if (!validKey(next)) throw new Error('Google connection did not return an app session.');
     const record = { backend, session: next };
@@ -151,6 +151,9 @@ export function useGoogleSession() {
     setSession(next);
     cancelLogin();
     setError('');
+    if (/^#watch\/[\w-]{11}$/.test(returnTo ?? '') && ['', '#home'].includes(location.hash)) {
+      location.hash = returnTo;
+    }
   }, [cancelLogin]);
 
   useEffect(() => {
@@ -193,7 +196,7 @@ export function useGoogleSession() {
     callBackend('/auth/complete', {
       data: { code: callback.value, verifier: pending.verifier },
       signal: controller.signal,
-    }).then(({ session: next }) => saveSession(next, controller.signal)).catch((failure) => {
+    }).then(({ session: next }) => saveSession(next, controller.signal, pending.returnTo)).catch((failure) => {
       if (!controller.signal.aborted) setError(failure.message);
     }).finally(() => {
       if (!controller.signal.aborted) setFinishing(false);
@@ -226,7 +229,7 @@ export function useGoogleSession() {
           data: { verifier: pendingLogin.verifier }, signal: controller.signal,
         });
         if (result.resumeUnsupported) supported = false;
-        if (result.session) await saveSession(result.session, controller.signal);
+        if (result.session) await saveSession(result.session, controller.signal, pendingLogin.returnTo);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure.message);
       } finally {
